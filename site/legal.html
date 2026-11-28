@@ -580,29 +580,34 @@ root.setAttribute('lang',LANG);
 var T=null, U=null, PATS=[], IDX=Object.create(null), DONE=new WeakMap(), MISS=new Set();
 var SKIP='script,style,code,pre,textarea,input,svg,canvas,noscript,[data-noi18n],.bo-lang,.mono.raw';
 function esc(s){ return s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'); }
-function words(s){ return (s.toLowerCase().match(/[a-z]{4,}/g)||[]); }
+function words(s){ return (s.toLowerCase().match(/[a-z]{3,}/g)||[]); }
 /* a game template ("{v}% increased maximum Life") becomes a pattern that reads the numbers back out of the English line */
-function compile(en,tr){ var names=[], src='^', last=0, re=/\{(\w+)\}(\|plural\(([^)]*)\))?/g, m, lit='';
+function compile(en,tr){ var names=[], src='^', last=0, re=/\{(\w+#?)\}(\|plural\(([^)]*)\))?/g, m, lit=''; // {n#} only takes a number (with k/M/B or %)
   var E=function(s){ return esc(s).replace(/ /g,'\\s*'); }; // {tags} can be empty, so spaces around it are optional
   while((m=re.exec(en))){ var chunk=en.slice(last,m.index); src+=E(chunk); if(chunk.trim().length>lit.length) lit=chunk.trim();
     if(m[2]){ var f=m[3].split(',').map(function(x){ return esc((x.split('=')[1]||'').trim()); }).filter(Boolean); src+='(?:'+f.join('|')+')'; }
-    else { names.push(m[1]); src+=(m[1]==='tags'?'(.*?)':'(.+?)'); }
+    else { names.push(m[1]); src+=(m[1]==='tags'?'(.*?)':/#$/.test(m[1])?'([-+]?\\d[\\d.,]*\\s*[kKMB%]?)':'(.+?)'); }
     last=re.lastIndex; }
   var tail=en.slice(last); src+=E(tail)+'$'; if(tail.trim().length>lit.length) lit=tail.trim();
   if(!names.length&&src.indexOf('(?:')<0) return null;
-  try{ return {re:new RegExp(src),names:names,tr:tr,lit:lit.trim()}; }catch(e){ return null; } }
-function fill(p,m){ var vals={}; p.names.forEach(function(n,i){ var v=m[i+1]; vals[n]=(T[v]||U[v]||v); });
+  try{ return {re:new RegExp(src),names:names,tr:tr,lit:lit.trim(),L:en.replace(/\{[^}]*\}/g,'').length}; }catch(e){ return null; } }
+var DEPTH=0;
+function fill(p,m){ var vals={}; p.names.forEach(function(n,i){ var v=m[i+1], x=T[v]||U[v]; if(x==null&&DEPTH<2&&/[A-Za-z]{3}/.test(v||'')){ DEPTH++; try{ x=tr(v); }finally{ DEPTH--; } } vals[n]=(x!=null?x:v); });
   return p.tr.replace(/\{(\w+)\}\|plural\(([^)]*)\)/g,function(_,n,f){ var forms={}; f.split(',').forEach(function(x){ var kv=x.split('='); forms[(kv[0]||'').trim()]=(kv[1]||'').trim(); });
       var num=parseFloat(String(vals[n]||'').replace(/[^\d.-]/g,'')); return (num===1&&forms.one!=null)?forms.one:(forms.other!=null?forms.other:(forms.many||forms.few||forms.one||'')); })
-    .replace(/\{(\w+)\}/g,function(a,n){ return vals[n]!=null?vals[n]:a; }).replace(/\(\s*\)/g,'').replace(/\s{2,}/g,' ').replace(/\s+([,.;:)])/g,'$1').trim(); }
+    .replace(/\{(\w+#?)\}/g,function(a,n){ return vals[n]!=null?vals[n]:a; }).replace(/\(\s*\)/g,'').replace(/\s{2,}/g,' ').replace(/\s+([,.;:)])/g,'$1').trim(); }
 function tr(s){ if(!s) return null; var k=s.trim(); if(!k||k.length>1200) return null;
   var v=U[k]; if(v!=null) return v; v=T[k]; if(v!=null) return v;
   if(/^[\d\s.,:%×+\-–()/]+$/.test(k)) return null;
-  // joined lines: "a · b · c" and "a; b"
-  if(k.indexOf(' · ')>0){ var parts=k.split(' · '), any=false, out=parts.map(function(x){ var y=tr(x); if(y!=null){ any=true; return y; } return x; }); if(any) return out.join(' · '); }
+  // a template for the whole line first ("Cast {a} s · Mana {b}"), then the joined-lines split
   var cand=null, ws=words(k);
   for(var i=0;i<ws.length;i++){ var l=IDX[ws[i]]; if(l){ cand=cand||[]; for(var j=0;j<l.length;j++) if(cand.indexOf(l[j])<0) cand.push(l[j]); } }
-  if(cand) for(var c=0;c<cand.length;c++){ var p=cand[c]; if(p.lit&&k.indexOf(p.lit)<0) continue; var m=p.re.exec(k); if(m) return fill(p,m); }
+  // when several templates fit, the most specific one (most fixed text) wins
+  if(cand){ var best=null, bm=null; for(var c=0;c<cand.length;c++){ var p=cand[c]; if(p.lit&&k.indexOf(p.lit)<0) continue; if(best&&p.L<=best.L) continue; var m=p.re.exec(k); if(m){ best=p; bm=m; } } if(best) return fill(best,bm); }
+  // joined lines: "a · b · c" and "a; b"
+  if(k.indexOf(' · ')>0){ var parts=k.split(' · '), any=false, out=parts.map(function(x){ var y=tr(x); if(y!=null){ any=true; return y; } return x; }); if(any) return out.join(' · '); }
+  // lists of names: "Templar's Troth, The Glass Soul, Rimecrown"
+  if(k.indexOf(', ')>0){ var cp=k.split(', '); if(cp.every(function(x){ return x.length<=60; })){ var any2=false, o2=cp.map(function(x){ var y=(x.indexOf(', ')<0&&DEPTH<2)?(DEPTH++,(function(){ try{ return tr(x); }finally{ DEPTH--; } })()):null; if(y!=null){ any2=true; return y; } return x; }); if(any2) return o2.join(LANG==='ja'||LANG==='zh-Hant'?'、':', '); } }
   return null; }
 window.boT=function(s){ var r=T?tr(s):null; return r==null?s:r; };
 function doText(n){ var v=n.nodeValue; if(!v||!/[A-Za-z]/.test(v)) return; if(DONE.get(n)===v) return;
