@@ -46,6 +46,8 @@ for (const l of leagues) {
     for (const h of todo) {
       while (!files.has(h.hero)) await new Promise(r => setTimeout(r, 20));
       const o = await files.get(h.hero); if (!o || !o.build) continue;
+      // an empty build file (no items, skills or passives) is stored as such, so the page shows that hero without a build
+      if (!(o.build.items || []).length && !(o.build.skills || []).length && !(o.build.passive_nodes || []).length) { heroes[h.hero] = { u: h.updated_at, e: 1, dps: 0, life: 0, es: 0, ehp: 0, ks: [], uq: [], m: '', s: [] }; continue; }
       try {
         const r = await L.fromApi(o, h.main_skill), uq = [...new Set((o.build.items || []).map(x => x.unique).filter(Boolean))];
         heroes[h.hero] = { u: h.updated_at, dps: r.dps || 0, life: r.life || 0, es: r.es || 0, ehp: r.ehp || 0, ks: r.ks || [], uq, m: r.dps > 0 ? r.main : '', s: r.dps > 0 ? (r.sup || []) : [] };

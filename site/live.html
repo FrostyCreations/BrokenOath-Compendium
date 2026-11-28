@@ -575,7 +575,7 @@ tbody tr.nob{cursor:default}
   <div class="note" id="count" role="status">Loading the ladder…</div>
   <div class="tbl" id="tbl" hidden><table><thead><tr><th>#</th><th>Hero</th><th>Skill and supports</th><th class="n">Deepest Rupture</th><th class="n">Level</th><th class="n">Boss DPS</th><th class="n">Life</th><th class="n">ES</th><th class="n" title="Effective hit points: the average max hit you survive from a Guardian blow, over physical, fire, cold and lightning">EHP</th><th>Keystones</th><th>Uniques</th><th class="n">Updated</th></tr></thead><tbody id="rows" data-nolink></tbody></table></div>
   <div class="empty" id="empty" hidden></div>
-  <footer>Data: <a href="https://api.playbrokenoath.com/" target="_blank" rel="noopener">Broken Oath public API</a>. The ladder lists the top 200 heroes per class from the official public leagues, and the game publishes the full build of the top 50 per class. Heroes are shown by class and rank only, never by name. Boss DPS, Life, ES and EHP are worked out here with the Build Planner's model from each published build, so they are estimates. This is a fan site, not an official Broken Oath page. Game icons and art © Crater Studios, used with permission.</footer>
+  <footer>Data: <a href="https://api.playbrokenoath.com/" target="_blank" rel="noopener">Broken Oath public API</a>. The ladder lists the top 200 heroes per class from the official public leagues, and the game publishes the full build of each of them (a few build files come out empty; those heroes show as having no build). Heroes are shown by class and rank only, never by name. Boss DPS, Life, ES and EHP are worked out here with the Build Planner's model from each published build, so they are estimates. This is a fan site, not an official Broken Oath page. Game icons and art © Crater Studios, used with permission.</footer>
 </div></main>
 <iframe id="aFrame" title="Build Planner (working in the background)" tabindex="-1" aria-hidden="true"></iframe>
 
@@ -614,12 +614,12 @@ async function load(){ const L=league(), g=++GEN; keep(); LNAME=L?`${L.name}${L.
   api(`meta/${L.id}.json`).then(m=>{ if(g===GEN) gmeta(m); }).catch(()=>{ if(g===GEN) gmeta(null); });
   try{ const [lad,pre]=await Promise.all([api(`ladder/${L.id}.json`),fetch('api/ladcalc?l='+encodeURIComponent(L.id)).then(r=>r.ok?r.json():null).catch(()=>null)]); if(g!==GEN) return; LAD=lad;
     // builds worked out ahead of time by the job that runs every 30 minutes: take them unless this browser already has the same hero worked out
-    if(pre&&pre.cv===CV&&pre.heroes){ const C=cache(); for(const [id,e] of Object.entries(pre.heroes)){ const c=C[id]; if(c&&c.v===CV&&c.u===e.u) continue; C[id]={v:CV,u:e.u,t:Date.now(),uq:e.uq||[],ks:e.ks||[],dps:e.dps||0,life:e.life||0,es:e.es||0,ehp:e.ehp||0,m:e.m||'',s:e.s||[]}; } saveCache(); }
+    if(pre&&pre.cv===CV&&pre.heroes){ const C=cache(); for(const [id,e] of Object.entries(pre.heroes)){ const c=C[id]; if(c&&c.v===CV&&c.u===e.u) continue; C[id]={v:CV,u:e.u,t:Date.now(),uq:e.uq||[],ks:e.ks||[],dps:e.dps||0,life:e.life||0,es:e.es||0,ehp:e.ehp||0,m:e.m||'',s:e.s||[],e:e.e?1:0}; } saveCache(); }
     // a hero the job worked out in its last pass counts as done even if it changed since: visitors no longer redo hundreds of builds each
     const PRE=new Set(pre&&pre.cv===CV&&pre.heroes?Object.keys(pre.heroes):[]);
     ALL=(lad.heroes||[]).map(h=>{ const c=cache()[h.hero], fresh=c&&c.v===CV&&(c.u===h.updated_at||PRE.has(h.hero));
       return {id:h.hero,n:`${h.class} #${h.class_rank||'?'}`,c:h.class,asc:h.ascendancy&&!/^none$/i.test(h.ascendancy)?title(h.ascendancy):'',rank:h.rank||1e9,l:h.level||0,rl:h.rupture_level||0,main:(fresh&&c.m)||h.main_skill||'',sup:(fresh&&c.m)?(c.s||[]):(h.main_supports||[]),gmain:h.main_skill||'',dead:!!h.dead,at:h.updated_at,
-        build:h.has_build&&h.build?h.build:'',gdps:h.guardian_dps_median||0,gsec:h.best_seconds||0,uniq:fresh?c.uq:[],ks:fresh?c.ks:null,dps:fresh?c.dps:0,life:fresh?c.life:0,es:fresh?c.es:0,ehp:fresh?c.ehp:0,done:!!fresh}; });
+        build:h.has_build&&h.build&&!(fresh&&c.e)?h.build:'',empty:!!(fresh&&c.e),gdps:h.guardian_dps_median||0,gsec:h.best_seconds||0,uniq:fresh?c.uq:[],ks:fresh?c.ks:null,dps:fresh?c.dps:0,life:fresh?c.life:0,es:fresh?c.es:0,ehp:fresh?c.ehp:0,done:!!fresh}; });
     const gt=lad.generated_at, old=(Date.now()-Date.parse(gt))>45*60e3; $('live').classList.toggle('old',old); $('upd').textContent=`Updated ${ago(gt)} · build ${lad.game_build||'?'}`;
     init(); work(g); }
   catch(e){ if(g!==GEN) return; ALL=[]; render(); $('count').textContent=''; $('empty').hidden=false; $('empty').innerHTML=`<p>${Date.parse(L.starts_at)>Date.now()?esc(L.name)+' has not started yet.':'This ladder is empty for now.'}</p>`; } }
@@ -633,7 +633,7 @@ function planner(){ if(FRAME) return FRAME; FRAME=new Promise((ok,bad)=>{ const 
 let RT=null; const later=()=>{ if(RT) return; RT=setTimeout(()=>{ RT=null; status(); stats(filtered()); },1500); };
 // the skill the Boss DPS is worked out for, with its supports; a note when the game's ladder names another skill as the main one
 function skCell(b){ return `<b style="font-weight:500">${esc(b.main?name(b.main):'-')}</b>${b.gmain&&b.main&&b.gmain!==b.main?`<span class="mute" style="font-size:.78rem;margin-left:6px" title="The game's ladder lists ${esc(name(b.gmain))} as this hero's main skill; the Boss DPS here is for ${esc(name(b.main))}">also ${esc(name(b.gmain))}</span>`:''}<div>${(b.sup||[]).map(x=>`<span class="tag">${esc(name(x))}</span>`).join('')}</div>`; }
-function cells(b){ const dash=b.build?(b.done?'<span class="mute">-</span>':'<span class="wk" title="Working it out"></span>'):'<span class="mute" title="The game publishes full builds for the top 50 of each class">-</span>';
+function cells(b){ const dash=b.build?(b.done?'<span class="mute">-</span>':'<span class="wk" title="Working it out"></span>'):'<span class="mute" title="No build to work out for this hero">-</span>';
   const k=keysOf(b);
   return {dps:`${b.dps?fmtN(b.dps):dash}`,life:b.life?loc(b.life):dash,es:b.life?loc(b.es):dash,ehp:b.ehp?loc(b.ehp):dash,
     ks:k.length?k.slice(0,3).map(x=>`<span class="tag">${esc(x)}</span>`).join('')+(k.length>3?`<span class="tag more" tabindex="0" data-tip="${k.length-3} more keystone${k.length-3>1?'s':''}" aria-label="${k.length-3} more keystones">+${k.length-3}</span>`:''):(b.done&&!b.skip?'<span class="mute">None</span>':dash),
@@ -641,7 +641,7 @@ function cells(b){ const dash=b.build?(b.done?'<span class="mute">-</span>':'<sp
 function patch(b){ const tr=document.querySelector(`#rows tr[data-id="${b.id}"]`); if(!tr) return; const c=cells(b), td=tr.cells; if(td.length<12) return;
   if(td[2].dataset.m!==b.main){ td[2].innerHTML=skCell(b); td[2].dataset.m=b.main; td[2].classList.remove('sk-hasic'); if(window.skIconFor) window.skIconFor(td[2],b.main); if(b.build) tr.setAttribute('data-m',b.main); }
   { const sd=td[5].querySelector('.sd'); if(sd) sd.innerHTML=c.dps; else td[5].innerHTML=c.dps; } td[5].title=b.dps?Math.round(b.dps).toLocaleString('en-US'):''; td[6].innerHTML=c.life; td[7].innerHTML=c.es; td[8].innerHTML=c.ehp; td[8].title=b.ehp?Math.round(b.ehp).toLocaleString('en-US'):''; td[9].innerHTML=c.ks; td[10].innerHTML=c.uq;
-  if(!b.build){ tr.removeAttribute('data-b'); tr.classList.add('nob'); const s=tr.querySelector('.who span:last-child'); if(s&&b.miss&&!/not up yet/.test(s.textContent)) s.textContent+=' · build not up yet'; } }
+  if(!b.build){ tr.removeAttribute('data-b'); tr.classList.add('nob'); const s=tr.querySelector('.who span:last-child'); if(s&&b.miss&&!/not up yet/.test(s.textContent)) s.textContent+=' · build not up yet'; if(s&&b.empty&&!/empty build/.test(s.textContent)) s.textContent+=' · empty build file'; } }
 async function work(g){ const todo=ALL.filter(b=>b.build&&!b.done).sort((a,b)=>a.rank-b.rank);
   // at most 40 builds are worked out in a visitor's browser (the best ranked); the rest wait for the job that runs every 30 minutes
   for(const b of todo.slice(40)){ b.done=true; b.skip=true; patch(b); } todo.length=Math.min(todo.length,40); if(!todo.length){ render(); return; }
@@ -652,7 +652,10 @@ async function work(g){ const todo=ALL.filter(b=>b.build&&!b.done).sort((a,b)=>a
   for(const b of todo){ if(g!==GEN) return;
     while(!files.has(b.id)) await new Promise(r=>setTimeout(r,30));
     const o=await files.get(b.id);
-    try{ if(!o||!o.build) throw new Error('missing'); const uq=[...new Set((o.build.items||[]).map(x=>x.unique).filter(Boolean))];
+    try{ if(!o||!o.build) throw new Error('missing');
+      // some published build files are empty (no items, skills or passives): show the hero as having no build
+      if(!(o.build.items||[]).length&&!(o.build.skills||[]).length&&!(o.build.passive_nodes||[]).length){ b.done=true; b.build=''; b.empty=true; cache()[b.id]={v:CV,u:b.at,t:Date.now(),e:1,uq:[],ks:[],dps:0,life:0,es:0,ehp:0,m:'',s:[]}; saveCache(); patch(b); later(); continue; }
+      const uq=[...new Set((o.build.items||[]).map(x=>x.unique).filter(Boolean))];
       const r=await L.fromApi(o,b.main); Object.assign(b,{uniq:uq,ks:r.ks||[],dps:r.dps||0,life:r.life||0,es:r.es||0,ehp:r.ehp||0,done:true});
       if(r.main&&r.dps>0){ b.main=r.main; b.sup=r.sup||[]; } // the skill the Boss DPS is for (the game's own pick can be a minion or aura it cannot model)
       cache()[b.id]={v:CV,u:b.at,t:Date.now(),uq,ks:b.ks,dps:b.dps,life:b.life,es:b.es,ehp:b.ehp,m:r.dps>0?r.main:'',s:r.dps>0?(r.sup||[]):[]}; saveCache(); }
@@ -711,7 +714,7 @@ function render(){
   $('empty').hidden=n>0; if(!n) $('empty').innerHTML='<p>No heroes match these filters.</p>';
   $('tbl').hidden=!n;
   $('rows').innerHTML=arr.map(b=>{ const c=cells(b); return `<tr data-id="${esc(b.id)}"${b.build?` data-b="${esc(b.build)}" data-m="${esc(b.main)}" tabindex="0"`:' class="nob"'}><td class="rank">${b.rank<1e9?b.rank:'-'}</td>
-    <td class="who"><div class="cl">${cicon(b.c)}<div><b>${esc(b.n)}</b>${b.dead?'<span class="dead">Died</span>':''}<span>${esc([b.asc,LNAME].filter(Boolean).join(' · '))}${b.build?'':b.miss?' · build not up yet':' · no build published'}</span></div></div></td>
+    <td class="who"><div class="cl">${cicon(b.c)}<div><b>${esc(b.n)}</b>${b.dead?'<span class="dead">Died</span>':''}<span>${esc([b.asc,LNAME].filter(Boolean).join(' · '))}${b.build?'':b.miss?' · build not up yet':b.empty?' · empty build file':' · no build published'}</span></div></div></td>
     <td data-m="${esc(b.main)}">${skCell(b)}</td>
     <td class="n">${b.rl||'-'}</td><td class="n">${b.l}</td><td class="n" title="${b.dps?'Our estimate: '+Math.round(b.dps).toLocaleString('en-US'):''}${b.gdps?'\nThe game\'s own median Guardian DPS over this hero\'s real fights: '+Math.round(b.gdps).toLocaleString('en-US'):''}${b.gsec?'\nFastest Guardian kill: '+b.gsec.toFixed(1)+' s':''}"><span class="sd">${c.dps}</span>${b.gdps?`<span class="gd">game ${fmtN(b.gdps)}</span>`:''}</td>
     <td class="n">${c.life}</td><td class="n">${c.es}</td><td class="n" title="${b.ehp?Math.round(b.ehp).toLocaleString('en-US'):''}">${c.ehp}</td>
