@@ -615,7 +615,9 @@ async function load(){ const L=league(), g=++GEN; keep(); LNAME=L?`${L.name}${L.
   try{ const [lad,pre]=await Promise.all([api(`ladder/${L.id}.json`),fetch('api/ladcalc?l='+encodeURIComponent(L.id)).then(r=>r.ok?r.json():null).catch(()=>null)]); if(g!==GEN) return; LAD=lad;
     // builds worked out ahead of time by the job that runs every 30 minutes: take them unless this browser already has the same hero worked out
     if(pre&&pre.cv===CV&&pre.heroes){ const C=cache(); for(const [id,e] of Object.entries(pre.heroes)){ const c=C[id]; if(c&&c.v===CV&&c.u===e.u) continue; C[id]={v:CV,u:e.u,t:Date.now(),uq:e.uq||[],ks:e.ks||[],dps:e.dps||0,life:e.life||0,es:e.es||0,ehp:e.ehp||0,m:e.m||'',s:e.s||[]}; } saveCache(); }
-    ALL=(lad.heroes||[]).map(h=>{ const c=cache()[h.hero], fresh=c&&c.u===h.updated_at&&c.v===CV;
+    // a hero the job worked out in its last pass counts as done even if it changed since: visitors no longer redo hundreds of builds each
+    const PRE=new Set(pre&&pre.cv===CV&&pre.heroes?Object.keys(pre.heroes):[]);
+    ALL=(lad.heroes||[]).map(h=>{ const c=cache()[h.hero], fresh=c&&c.v===CV&&(c.u===h.updated_at||PRE.has(h.hero));
       return {id:h.hero,n:`${h.class} #${h.class_rank||'?'}`,c:h.class,asc:h.ascendancy&&!/^none$/i.test(h.ascendancy)?title(h.ascendancy):'',rank:h.rank||1e9,l:h.level||0,rl:h.rupture_level||0,main:(fresh&&c.m)||h.main_skill||'',sup:(fresh&&c.m)?(c.s||[]):(h.main_supports||[]),gmain:h.main_skill||'',dead:!!h.dead,at:h.updated_at,
         build:h.has_build&&h.build?h.build:'',gdps:h.guardian_dps_median||0,gsec:h.best_seconds||0,uniq:fresh?c.uq:[],ks:fresh?c.ks:null,dps:fresh?c.dps:0,life:fresh?c.life:0,es:fresh?c.es:0,ehp:fresh?c.ehp:0,done:!!fresh}; });
     const gt=lad.generated_at, old=(Date.now()-Date.parse(gt))>45*60e3; $('live').classList.toggle('old',old); $('upd').textContent=`Updated ${ago(gt)} · build ${lad.game_build||'?'}`;
@@ -634,13 +636,15 @@ function skCell(b){ return `<b style="font-weight:500">${esc(b.main?name(b.main)
 function cells(b){ const dash=b.build?(b.done?'<span class="mute">-</span>':'<span class="wk" title="Working it out"></span>'):'<span class="mute" title="The game publishes full builds for the top 50 of each class">-</span>';
   const k=keysOf(b);
   return {dps:`${b.dps?fmtN(b.dps):dash}`,life:b.life?loc(b.life):dash,es:b.life?loc(b.es):dash,ehp:b.ehp?loc(b.ehp):dash,
-    ks:k.length?k.slice(0,3).map(x=>`<span class="tag">${esc(x)}</span>`).join('')+(k.length>3?`<span class="tag more" tabindex="0" data-tip="${k.length-3} more keystone${k.length-3>1?'s':''}" aria-label="${k.length-3} more keystones">+${k.length-3}</span>`:''):(b.done?'<span class="mute">None</span>':dash),
-    uq:(b.uniq.slice(0,4).map(uname).map(esc).join(', ')||(b.done?'<span class="mute">None</span>':dash))+(b.uniq.length>4?` <span class="mute">+${b.uniq.length-4}</span>`:'')}; }
+    ks:k.length?k.slice(0,3).map(x=>`<span class="tag">${esc(x)}</span>`).join('')+(k.length>3?`<span class="tag more" tabindex="0" data-tip="${k.length-3} more keystone${k.length-3>1?'s':''}" aria-label="${k.length-3} more keystones">+${k.length-3}</span>`:''):(b.done&&!b.skip?'<span class="mute">None</span>':dash),
+    uq:(b.uniq.slice(0,4).map(uname).map(esc).join(', ')||(b.done&&!b.skip?'<span class="mute">None</span>':dash))+(b.uniq.length>4?` <span class="mute">+${b.uniq.length-4}</span>`:'')}; }
 function patch(b){ const tr=document.querySelector(`#rows tr[data-id="${b.id}"]`); if(!tr) return; const c=cells(b), td=tr.cells; if(td.length<12) return;
   if(td[2].dataset.m!==b.main){ td[2].innerHTML=skCell(b); td[2].dataset.m=b.main; td[2].classList.remove('sk-hasic'); if(window.skIconFor) window.skIconFor(td[2],b.main); if(b.build) tr.setAttribute('data-m',b.main); }
   { const sd=td[5].querySelector('.sd'); if(sd) sd.innerHTML=c.dps; else td[5].innerHTML=c.dps; } td[5].title=b.dps?Math.round(b.dps).toLocaleString('en-US'):''; td[6].innerHTML=c.life; td[7].innerHTML=c.es; td[8].innerHTML=c.ehp; td[8].title=b.ehp?Math.round(b.ehp).toLocaleString('en-US'):''; td[9].innerHTML=c.ks; td[10].innerHTML=c.uq;
   if(!b.build){ tr.removeAttribute('data-b'); tr.classList.add('nob'); const s=tr.querySelector('.who span:last-child'); if(s&&b.miss&&!/not up yet/.test(s.textContent)) s.textContent+=' · build not up yet'; } }
-async function work(g){ const todo=ALL.filter(b=>b.build&&!b.done).sort((a,b)=>a.rank-b.rank); if(!todo.length){ render(); return; }
+async function work(g){ const todo=ALL.filter(b=>b.build&&!b.done).sort((a,b)=>a.rank-b.rank);
+  // at most 40 builds are worked out in a visitor's browser (the best ranked); the rest wait for the job that runs every 30 minutes
+  for(const b of todo.slice(40)){ b.done=true; b.skip=true; patch(b); } todo.length=Math.min(todo.length,40); if(!todo.length){ render(); return; }
   const Lp=planner(); // starts loading the hidden planner while the build files download
   const files=new Map(); let next=0; const pull=async()=>{ while(next<todo.length&&g===GEN){ const b=todo[next++]; files.set(b.id,api(b.build).catch(()=>null)); await files.get(b.id); } };
   for(let i=0;i<6;i++) pull();
