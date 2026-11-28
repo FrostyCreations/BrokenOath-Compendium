@@ -697,6 +697,13 @@ footer{color:var(--mute);font-size:.82rem;max-width:90ch}
     <p class="note">Shared filters, with the name and author you type, are public. Don't include personal details. Sharing means you agree to the <a href="legal.html#terms">Terms</a>. <a href="legal.html#privacy">Privacy</a></p>
     <input type="search" id="shQ" placeholder="Search shared filters" aria-label="Search shared filters" style="font:inherit;padding:7px 10px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg);color:var(--fg)">
     <div id="shList" style="display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(280px,1fr))"><p class="note">Loading…</p></div>
+    <div class="row" style="justify-content:space-between;margin-top:18px"><h2>Shared in BO Overlay</h2><span class="note" id="coN"></span></div>
+    <p class="note">Filters players publish through <b>BO Overlay</b>, a free unofficial overlay made by another fan. Each one shows its author. The list is loaded from the BO Overlay service when you open this tab, and opening or copying a filter adds one to its use count there.</p>
+    <div class="row" style="align-items:flex-end">
+      <label class="note" style="display:grid;gap:2px">Class<select id="coCls" style="font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg);color:var(--fg)"><option value="">All classes</option><option>Warrior</option><option>Mage</option><option>Ranger</option><option>Paladin</option><option>Samurai</option><option>Necromancer</option></select></label>
+      <label class="note" style="display:grid;gap:2px">Sort<select id="coSort" style="font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg);color:var(--fg)"><option value="">Most used</option><option value="new">Newest</option></select></label>
+    </div>
+    <div id="coList" style="display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(280px,1fr))"><p class="note">Loading…</p></div>
   </section>
   <footer>Option lists and the code format come from the game's own filter (r81 playtest). Top roll is a line's best roll (most need item level 84), Good roll its two best. Vows take a rare's best tier line, so the "Top roll" rules are the ones that light up Vow donors. Fan-made, not affiliated with the developers.</footer>
 </div>
@@ -809,6 +816,34 @@ function renderShared(){ if(SH===null){ $('shList').innerHTML='<p class="note">S
     <span class="note">${esc(f.by)}${f.tag?' · '+esc(f.tag):''} · ${f.rules} rule${f.rules===1?'':'s'} · ${esc((f.at||'').slice(0,10))}</span>
     <div class="row" style="margin-top:4px"><button class="btn" type="button" data-load="${f.id}">Open</button><button class="btn" type="button" data-cp="${f.id}">Copy filter</button>${own[f.id]?`<button class="btn" type="button" data-rm="${f.id}" style="color:var(--bad)">Remove</button>`:''}</div></article>`).join('')||'<p class="note">No shared filters yet. Be the first: name yours above and share it.</p>'; }
 $('shQ').addEventListener('input',renderShared);
+// filters shared through BO Overlay (another fan's free overlay; public read API, open CORS, cached about 2 minutes there).
+// Loaded only when the Shared filters tab opens; the author is always shown, as the overlay's maker asks.
+const CO='https://bo-sampler.mlukym88.workers.dev/c/'; let COL2=null, COBUSY=false;
+const coWhen=t=>{ if(t==null) return ''; const n=typeof t==='number'?(t<1e12?t*1000:t):Date.parse(t); return isFinite(n)?new Date(n).toISOString().slice(0,10):''; };
+async function loadCommunity(){ if(COBUSY) return; COBUSY=true; $('coList').innerHTML='<p class="note">Loading…</p>';
+  try{ const q=new URLSearchParams(); if($('coCls').value) q.set('cls',$('coCls').value); if($('coSort').value) q.set('sort',$('coSort').value);
+    const r=await fetch(CO+'flist'+(q.toString()?'?'+q:''),{headers:{accept:'application/json'}}); if(!r.ok) throw new Error(r.status); const j=await r.json();
+    COL2=(Array.isArray(j.filters)?j.filters:[]).filter(f=>f&&f.id!=null).slice(0,200); $('coN').textContent=`${j.total??COL2.length} published`; }
+  catch(e){ COL2=null; } COBUSY=false; renderCommunity(); }
+function renderCommunity(){ if(COL2===null){ $('coList').innerHTML='<p class="note">BO Overlay filters could not load. Try again later.</p>'; $('coN').textContent=''; return; }
+  const q=($('shQ').value||'').toLowerCase(), L3=COL2.filter(f=>!q||[f.n,f.c,f.hero,f.o&&f.o.n].join(' ').toLowerCase().includes(q));
+  $('coList').innerHTML=L3.map(f=>`<article style="border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:grid;gap:4px;background:var(--bg)"><b>${esc(String(f.n||'Untitled').slice(0,60))}</b>
+    <span class="note">by ${esc(String((f.o&&f.o.n)||'unknown').slice(0,40))}${f.c?' · '+esc(String(f.c).slice(0,20)):''}${f.len?' · '+(+f.len)+' rule'+(+f.len===1?'':'s'):''} · used ${(+f.dl||0).toLocaleString('en-US')} time${+f.dl===1?'':'s'}${coWhen(f.t)?' · '+coWhen(f.t):''}</span>
+    ${f.hero?`<span class="note" style="font-style:italic">${esc(String(f.hero).slice(0,140))}</span>`:''}
+    <div class="row" style="margin-top:4px"><button class="btn" type="button" data-coload="${esc(String(f.id))}">Open</button><button class="btn" type="button" data-cocp="${esc(String(f.id))}">Copy filter</button></div></article>`).join('')
+    ||`<p class="note">${COL2.length?'None match your search.':'No filters published in BO Overlay yet.'}</p>`; }
+async function coGet(id){ const r=await fetch(CO+'filter/'+encodeURIComponent(id),{headers:{accept:'application/json'}}); if(!r.ok) throw new Error(r.status); const j=await r.json(); if(!j||typeof j.data!=='string') throw new Error('no filter'); return j; }
+const coUsed=id=>{ try{ fetch(CO+'ffilteruse/'+encodeURIComponent(id),{method:'POST'}).catch(()=>{}); }catch(e){} };
+$('coList').addEventListener('click',async e=>{ const b=e.target.closest('button'); if(!b) return; const id=b.dataset.coload||b.dataset.cocp; if(!id) return;
+  const f=(COL2||[]).find(x=>String(x.id)===id)||{}, by=String((f.o&&f.o.n)||'a BO Overlay player').slice(0,40); b.disabled=true;
+  try{ const j=await coGet(id), rules=parse(j.data);
+    if(b.dataset.coload){ const keep=JSON.stringify(S); try{ S.rules=rules; S.pre='own'; S.title=String(f.n||(j.meta&&j.meta.n)||'BO Overlay').slice(0,60); S.hint=`Shared in BO Overlay by ${by}${f.c?' for '+String(f.c).slice(0,20):''}.`; render(); }catch(r){ Object.assign(S,JSON.parse(keep)); render(); throw new Error('not a filter'); } view('make'); window.scrollTo({top:0,behavior:'smooth'}); }
+    else { await navigator.clipboard.writeText(j.data.trim()); toast('Copied. In game: Settings, Loot Filter, Paste filter.'); }
+    coUsed(id); }
+  catch(x){ toast(/not a filter/.test(x.message)?'That filter could not be read.':'Could not get that filter right now.'); } b.disabled=false; });
+$('coCls').addEventListener('change',loadCommunity); $('coSort').addEventListener('change',loadCommunity);
+$('shQ').addEventListener('input',()=>{ if(COL2) renderCommunity(); });
+
 $('toShare').addEventListener('click',()=>{ view('shared'); $('shName').focus(); });
 $('shList').addEventListener('click',async e=>{ const b=e.target.closest('button'); if(!b) return;
   if(b.dataset.star){ const id=b.dataset.star, on=!STARRED.get()[id]; b.disabled=true; try{ const r=await fetch('api/filters?star='+id,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({voter:VOTER,on})}); const j=await r.json(); if(!r.ok) throw new Error(j.error);
@@ -959,7 +994,7 @@ $('quick').addEventListener('click',e=>{ if(e.target.closest('select')) return; 
     (n.res||[]).forEach(e=>['Ring','Amulet','Belt'].forEach(b=>{ Q.sel[b][e+' res']=1; })); $('qMineN').textContent=`Loaded ${n.n||'your build'}: read as ${n.kind==='minion'?'minions':n.el+' '+(n.kind==='spell'?'spells':'attacks')}. Not right? Pick your element and style above, your picks change to match.`; }
   else return; renderQ(); });
 fetch('pdata.json').then(r=>r.json()).then(j=>{ PD=j; if(!Object.keys(Q.sel).length) Q.sel=template(Q.cls,Q.el); renderQ(); if(QAUTO) $('qMine').click(); }).catch(()=>{ $('qMods').innerHTML='<p class="note">The game data could not load.</p>'; });
-function view(v){ document.querySelectorAll('.vtabs [data-view]').forEach(b=>b.setAttribute('aria-selected',b.dataset.view===v)); $('vMake').hidden=v!=='make'; $('quick').hidden=v!=='quick'; $('shared').hidden=v!=='shared'; $('custom').hidden=v!=='custom'; $('guide').hidden=v!=='guide'; if(v==='custom') renderCB(); history.replaceState(null,'',v==='quick'?location.pathname:'#'+v); if(v==='quick') renderQ(); }
+function view(v){ document.querySelectorAll('.vtabs [data-view]').forEach(b=>b.setAttribute('aria-selected',b.dataset.view===v)); $('vMake').hidden=v!=='make'; $('quick').hidden=v!=='quick'; $('shared').hidden=v!=='shared'; $('custom').hidden=v!=='custom'; $('guide').hidden=v!=='guide'; if(v==='custom') renderCB(); if(v==='shared'&&COL2===null&&!COBUSY&&!view.co){ view.co=1; loadCommunity(); } history.replaceState(null,'',v==='quick'?location.pathname:'#'+v); if(v==='quick') renderQ(); }
 document.querySelector('.vtabs').addEventListener('click',e=>{ const b=e.target.closest('[data-view]'); if(b) view(b.dataset.view); });
 { const h=location.hash.slice(1); if(['shared','custom','guide','make'].includes(h)) view(h); else { view('quick'); if(/^need=/.test(h)) history.replaceState(null,'','#'+h); } }
 loadShared();
