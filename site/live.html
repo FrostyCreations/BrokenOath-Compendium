@@ -614,10 +614,11 @@ async function load(){ const L=league(), g=++GEN; keep(); LNAME=L?`${L.name}${L.
   api(`meta/${L.id}.json`).then(m=>{ if(g===GEN) gmeta(m); }).catch(()=>{ if(g===GEN) gmeta(null); });
   try{ const [lad,pre]=await Promise.all([api(`ladder/${L.id}.json`),fetch('api/ladcalc?l='+encodeURIComponent(L.id)).then(r=>r.ok?r.json():null).catch(()=>null)]); if(g!==GEN) return; LAD=lad;
     // builds worked out ahead of time by the job that runs every 30 minutes: take them unless this browser already has the same hero worked out
-    if(pre&&pre.cv===CV&&pre.heroes){ const C=cache(); for(const [id,e] of Object.entries(pre.heroes)){ const c=C[id]; if(c&&c.v===CV&&c.u===e.u) continue; C[id]={v:CV,u:e.u,t:Date.now(),uq:e.uq||[],ks:e.ks||[],dps:e.dps||0,life:e.life||0,es:e.es||0,ehp:e.ehp||0,m:e.m||'',s:e.s||[],e:e.e?1:0}; } saveCache(); }
+    // stored numbers from an older cache version are still used (the job redoes them within 30 minutes) rather than every visitor redoing the ladder
+    if(pre&&pre.heroes){ const C=cache(), pv=+pre.cv||0; for(const [id,e] of Object.entries(pre.heroes)){ const c=C[id]; if(c&&c.u===e.u&&(c.v===CV||c.v===pv)) continue; C[id]={v:pv,u:e.u,t:Date.now(),uq:e.uq||[],ks:e.ks||[],dps:e.dps||0,life:e.life||0,es:e.es||0,ehp:e.ehp||0,m:e.m||'',s:e.s||[],e:e.e?1:0}; } saveCache(); }
     // a hero the job worked out in its last pass counts as done even if it changed since: visitors no longer redo hundreds of builds each
-    const PRE=new Set(pre&&pre.cv===CV&&pre.heroes?Object.keys(pre.heroes):[]);
-    ALL=(lad.heroes||[]).map(h=>{ const c=cache()[h.hero], fresh=c&&c.v===CV&&(c.u===h.updated_at||PRE.has(h.hero));
+    const PRE=new Set(pre&&pre.heroes?Object.keys(pre.heroes):[]);
+    ALL=(lad.heroes||[]).map(h=>{ const c=cache()[h.hero], fresh=c&&((c.v===CV&&c.u===h.updated_at)||PRE.has(h.hero));
       return {id:h.hero,n:`${h.class} #${h.class_rank||'?'}`,c:h.class,asc:h.ascendancy&&!/^none$/i.test(h.ascendancy)?title(h.ascendancy):'',rank:h.rank||1e9,l:h.level||0,rl:h.rupture_level||0,main:(fresh&&c.m)||h.main_skill||'',sup:(fresh&&c.m)?(c.s||[]):(h.main_supports||[]),gmain:h.main_skill||'',dead:!!h.dead,at:h.updated_at,
         build:h.has_build&&h.build&&!(fresh&&c.e)?h.build:'',empty:!!(fresh&&c.e),gdps:h.guardian_dps_median||0,gsec:h.best_seconds||0,uniq:fresh?c.uq:[],ks:fresh?c.ks:null,dps:fresh?c.dps:0,life:fresh?c.life:0,es:fresh?c.es:0,ehp:fresh?c.ehp:0,done:!!fresh}; });
     const gt=lad.generated_at, old=(Date.now()-Date.parse(gt))>45*60e3; $('live').classList.toggle('old',old); $('upd').textContent=`Updated ${ago(gt)} · build ${lad.game_build||'?'}`;
