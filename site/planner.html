@@ -1222,7 +1222,7 @@ footer{color:var(--mute);font-size:.8rem;max-width:90ch}
     </div>
   </section>
 
-  <footer>Broken Oath Build Planner reads Broken Oath playtest saves with the game data of build 96 (28 November 2026, from the Broken Oath public API; game config of build 87 with the build 96 tunables the API publishes). Damage uses the same model as the <a href="sim.html">Damage Sim</a>, worked out from the game's code; tree changes update it live. Fan-made, not affiliated with the developers. Game icons and art © Crater Studios, used with permission.</footer>
+  <footer>Broken Oath Build Planner reads Broken Oath playtest saves with the game data of build 99 (30 November 2026, from the Broken Oath public API; game config of build 87 with the build 99 tunables the API publishes). Damage uses the same model as the <a href="sim.html">Damage Sim</a>, worked out from the game's code; tree changes update it live. Fan-made, not affiliated with the developers. Game icons and art © Crater Studios, used with permission.</footer>
 </div></main>
 <div class="toast" id="toast" role="status" hidden></div>
 <dialog id="pu" aria-labelledby="puTitle"><div class="edf">
@@ -1622,16 +1622,26 @@ function calc(supIds){
       if(md.Stat==='MinionQuarry103') m*=1+md.Value/100; } /* Stormfrost: Lightning 15% more against Chilled or Frozen enemies, counted when the skill's own cold hits chill */
     if(c.el==='phys') for(const p of sup) for(const md of p.Mods) if(md.Stat==='MaimOnHit') m*=1+md.Value/100; // Maim: the enemy takes 20% more Physical damage (patch 7 Nov, was 10%)
     if(noElem&&['light','cold','fire'].includes(c.el)) m=0; return m; };
-  const hit={phys:0,fire:0,cold:0,light:0,pois:0};
-  for(const c of ch) hit[c.el]+=c.v*incFor(c)*moreFor(c);
-  const hitTotal=EL.reduce((a,k)=>a+hit[k],0);
+  const hit={phys:0,fire:0,cold:0,light:0,pois:0}, hitNI={phys:0,fire:0,cold:0,light:0,pois:0}; // hitNI: the same hits before 'increased' (build 98 crit and ailment pools)
+  for(const c of ch){ const mo=c.v*moreFor(c); hit[c.el]+=mo*incFor(c); hitNI[c.el]+=mo; }
+  const hitTotal=EL.reduce((a,k)=>a+hit[k],0), hitNITotal=EL.reduce((a,k)=>a+hitNI[k],0);
+  const poolOf=(...ks)=>{ const a=ks.reduce((x,k)=>x+hit[k],0), b=ks.reduce((x,k)=>x+hitNI[k],0); return b>0?a/b:1; }; // the hit's own 1 + increased
   // crit
   let c=Math.min(95,num('crit'))/100, mu=Math.max(1,num('multi'));
   for(const p of sup){ let flat=0,inc=0; for(const m of p.Mods){ if(m.Stat==='CritChance'&&m.Mode==='Flat') flat+=m.Value; if(m.Stat==='CritChance'&&m.Mode==='Inc') inc+=m.Value; if(m.Stat==='CritMulti') mu+=m.Value/100; }
     if(flat||inc){ const b=atk?critBase:6, curInc=c*100/b-1; c=Math.min(0.95,(b+flat)*(1+curInc+inc/100)/100); /* crit chance caps at 95% (game panel) */ } }
+  /* build 98 [mo29.META] bCrit29: a crit deals fCritBase29 % (175) for everyone; each '+X% critical strike multiplier' line is
+     2.5 x X % increased critical strike damage, added to the hit's own increased pool on crits only; 'Critical Strikes deal X% less
+     damage' multiplies; 'no extra damage' (Controlled Destruction, Sworn Surge) makes a crit a plain hit */
+  const MT29=SD.meta||{}; let cmL=0, cMore=1, noCrit=numSafe('nocrit29')>0;
+  if(MT29.Crit29){ cmL=numSafe('cm29'); const cm0=numSafe('cmore29'); cMore=cm0>0?cm0:1;
+    for(const p of sup) for(const m of p.Mods){ if(m.Stat==='CritMulti'&&m.Mode==='Flat') cmL+=m.Value; if(m.Stat==='NoCritBonus29') noCrit=true;
+      if(m.Stat==='CritMore29'&&(!(m.Tags||[]).length||(m.Tags||[]).some(t=>t===s.type||tags.has(t)))) cMore*=1+m.Value/100; }
+    mu=noCrit?1:Math.max(1,(MT29.CritBase29||175)/100*cMore*(hitTotal>0?(hitTotal+hitNITotal*2.5*cmL/100)/hitTotal:1)); }
   const critF=1+c*(mu-1);
   // speed
-  let speed=aps*(1+num('iAS')/100)*(s.ActionSpeed||1)*(1+num('mAS')/100)*(s.AnimRate||1);
+  const supIncSp=sup.reduce((a,p)=>a+p.Mods.filter(m=>((m.Stat==='AttackSpeed'&&atk)||(m.Stat==='CastSpeed'&&!atk))&&m.Mode==='Inc'&&(!(m.Tags||[]).length||(m.Tags||[]).some(t=>t===s.type||tags.has(t)))).reduce((x,m)=>x+m.Value,0),0);
+  let speed=aps*(1+(num('iAS')+supIncSp)/100)*(s.ActionSpeed||1)*(1+num('mAS')/100)*(s.AnimRate||1);
   for(const p of sup) for(const m of p.Mods) if((m.Stat==='AttackSpeed'&&atk)||(m.Stat==='CastSpeed'&&!atk)) if(m.Mode==='More') speed*=1+m.Value/100;
   // totems and ballistas fire on their own clock: attack or cast speed only places them faster (game tooltip)
   let totem=null; const spellTotem=(supIds.includes('totem_support')&&!atk)||(supIds.includes('arrow_totem')&&atk&&tags.has('Bow')); /* patch 10 Nov: Arrow Totem places a bow skill like Spell Totem places a spell */
@@ -1662,7 +1672,7 @@ function calc(supIds){
   const waves=s.Rain&&s.Rain.Waves>1?s.Rain.Waves:1;
   // ---- how often one enemy is hit: each skill's own shape (skills.json), read with its skill text
   const MT=SD.meta||{}; let supMoreSp=1; for(const p of sup) for(const m of p.Mods) if(((m.Stat==='AttackSpeed'&&atk)||(m.Stat==='CastSpeed'&&!atk))&&m.Mode==='More') supMoreSp*=1+m.Value/100;
-  const rate=Math.min(MT.ActionRateMax||4,Math.max(MT.ActionRateMin||0.75,(1+num('iAS')/100)*(1+num('mAS')/100)*supMoreSp*(s.ActionSpeed||1))); // attack or cast speed alone, as the game clamps it (Hero ActionRateMin/Max)
+  const rate=Math.min(MT.ActionRateMax||4,Math.max(MT.ActionRateMin||0.75,(1+(num('iAS')+supIncSp)/100)*(1+num('mAS')/100)*supMoreSp*(s.ActionSpeed||1))); // attack or cast speed alone, as the game clamps it (Hero ActionRateMin/Max)
   let cdi=num('cdInc'); for(const p of sup) for(const m of p.Mods) if(m.Stat==='Cooldown'&&m.Mode==='Inc'&&(!(m.Tags||[]).length||(m.Tags||[]).some(t=>tags.has(t)))) cdi+=m.Value;
   // cooldown: Cooldown, falling to CooldownLate by gem level CooldownLateAt (Leap Slam 0.9 s -> 0.375 s at 20; read as a straight line from level 1)
   const cdBase=s.CooldownLate&&s.CooldownLateAt>1? s.Cooldown+(s.CooldownLate-s.Cooldown)*Math.min(1,Math.max(0,(gem-1)/(s.CooldownLateAt-1))) : (s.Cooldown||0);
@@ -1770,13 +1780,14 @@ function calc(supIds){
   const hps=speed*perCast, dotF=(1+(num('dotM')+supStat('DotMulti'))/100)*taken*dotX*marks*shockF;
   const igCh=Math.max(0,Math.min(100,(vsEl.fire>0?AIL.IgniteChance:0)+num('igCh')+supStat('IgniteChance')))/100; /* chances stop at 0 (build 72: Elemental Focus no longer stops Ignites, it gives them 40% less damage through supMore) */
   const igN=Math.min(1+supStat('IgniteStacks'), igCh*hps*AIL.IgniteSeconds*durF);
-  const ign=vsEl.fire>0? igN*AIL.IgniteFrac/AIL.IgniteSeconds*vsEl.fire*critF*(1+(num('igInc')+supStat('IgniteDamage'))/100)*supMore('IgniteDamage')*(1+numSafe('igMoreX')/100)*dotF : 0;
+  const AP29=!!(SD.meta||{}).AilPool29, ailInc=(add,...ks)=>{ if(!AP29) return 1+add/100; const P=poolOf(...ks); return (P+add/100)/P; }; // build 98: one increased pool
+  const ign=vsEl.fire>0? igN*AIL.IgniteFrac/AIL.IgniteSeconds*vsEl.fire*critF*ailInc(num('igInc')+supStat('IgniteDamage'),'fire')*supMore('IgniteDamage')*(1+numSafe('igMoreX')/100)*dotF : 0;
   const poStat=num('poCh')+supStat('PoisonChance'), poChP=Math.max(0,Math.min(100,(vsEl.pois>0?AIL.PoisonChance:0)+poStat))/100, poChPh=Math.max(0,Math.min(100,poStat))/100;
   const poRate=1+numSafe('poRate')/100; /* build 85: 'Your Poisons tick N% faster' */
   const poD=AIL.PoisonSeconds*durF/poRate, poApps=hps*Math.max(vsEl.pois>0?poChP:0,vsEl.phys>0?poChPh:0), poRaw=poApps*poD, poStacks=Math.min(num('poMax')||AIL.PoisonMaxStacks,poRaw);
-  const poi=poApps>0? hps*(vsEl.pois*poChP+vsEl.phys*poChPh)*critF*AIL.PoisonFracPerSec*poRate*poD*(poRaw>0?poStacks/poRaw:0)*(1+(num('poInc')+supStat('PoisonDamage'))/100)*supMore('PoisonDamage')*dotF : 0;
+  const poi=poApps>0? hps*(vsEl.pois*poChP+vsEl.phys*poChPh)*critF*AIL.PoisonFracPerSec*poRate*poD*(poRaw>0?poStacks/poRaw:0)*ailInc(num('poInc')+supStat('PoisonDamage'),'pois','phys')*supMore('PoisonDamage')*dotF : 0;
   const blCh=Math.max(0,Math.min(100,num('blCh')+supStat('BleedChance')))/100, blUp=Math.min(1,blCh*hps*4*durF);
-  const bld=vsEl.phys>0&&blCh>0? blUp*(AIL.BleedFracPerSec||0.5)*vsEl.phys*critF*(1+(num('blInc')+supStat('BleedDamage'))/100)*supMore('BleedDamage')*dotF : 0;
+  const bld=vsEl.phys>0&&blCh>0? blUp*(AIL.BleedFracPerSec||0.5)*vsEl.phys*critF*ailInc(num('blInc')+supStat('BleedDamage'),'phys')*supMore('BleedDamage')*dotF : 0;
   const ail={life,rlv,shockShare,size,shockCap,shockN,shockCh:Math.min(100,shockCh),ign,igCh,igN,poi,poStacks,poApps,bld,blUp,oneHit};
   // hit triggers on gear and tree (bursts, pillars): a share of the hit again, every Nth hit, at most once per their per-target cooldown
   let trg=0; for(const T of (typeof TRIGSRC==='function'?TRIGSRC():[])){ if(T.shock&&!(shockN>0)) continue; let rate=hps/T.nth*(T.crit?c:1); if(T.cd>0) rate=Math.min(rate,1/T.cd); trg+=rate*oneHit*T.pct/100; }
@@ -1808,7 +1819,7 @@ function ailLines(r){ const a=r.ail, f=n=>Math.round(n).toLocaleString('en-US'),
 
 const ZERO='cdInc aImg shockSt totLess eOver volley projN totN eLife igCh igInc poCh poInc blCh blInc dotM ailDur skyRep totSpd totCnt curseEff xOrbit wCritInc iDmg iType iProj iBow iPhys iElem iLight iCold iFire mDmg wPhysInc wPhysA wPhysB wColdA wColdB wLightA wLightB wFireA wFireB wAS aPhysA aPhysB aColdA aColdB aLightA aLightB aFireA aFireB cPL cPC cLC xPC xPL xPF xPP poMax hxC hxL hxF hxP mxPhys mxFire mxCold mxLight mxPois iAS mAS shockCh shockEff penL penC penE xProj markMax markEff'.split(' ');
 function gearTags(){ const it=B.it||[], bOf=x=>x&&P.base[(x.b||'').toLowerCase()], mh=bOf(it.find(x=>x.s==='MainHand')), oh=bOf(it.find(x=>x.s==='OffHand')), t=[];
-  if(mh){ const c=mh.c; if(c==='Wand') t.push('WieldingWand'); else if(c==='Bow') t.push('WieldingBow'); else if(c==='Scythe') t.push('WieldingScythe'); else if(c==='One-Handed Sword') t.push('WieldingOneHandSword'); }
+  if(mh){ const c=mh.c; if(c==='Wand') t.push('WieldingWand'); else if(c==='Bow') t.push('WieldingBow'); else if(c==='Scythe') t.push('WieldingScythe'); else if(c==='One-Handed Sword') t.push('WieldingOneHandSword'); else if(c==='Staff') t.push('WieldingStaff'); else if(c==='Dagger'||c==='Rune Dagger') t.push('WieldingDagger'); else if(c==='Claw') t.push('WieldingClaw'); else if(c==='Fist Weapon') t.push('WieldingFist'); } /* build 99: Knife Work and Still Blade read daggers; staff lines read WieldingStaff */
   if(oh&&oh.c==='Tome') t.push('HoldingTome'); if(mh&&!(mh.tg||[]).includes('TwoHand')&&!oh) t.push('FreeHand'); return t; }
 function simFields(set, skillId, supsOverride){
   const s=SD.skills.find(x=>x.Id===skillId); if(!s) return null; const atk=s.type==='Attack';
@@ -1827,7 +1838,7 @@ function simFields(set, skillId, supsOverride){
   const f={skill:skillId,tgt:FIGHT.tgt,variant:FIGHT.tgt==='boss'?FIGHT.variant:'',ward:FIGHT.tgt==='boss'?+FIGHT.ward||0:0,shockSize:0,regen:23};
   for(const k of ZERO) f[k]=0;
   f.rl=FIGHT.rl!=null?FIGHT.rl:rlDefault(); if(FIGHT.life) f.eLife=FIGHT.life; const q=QTY[skillId]||{}; f.projN=q.p||0; f.totN=q.t||0;
-  let critInc=0,critLocal=0,critFlat=0,critMore=1,multi=150,more=1,mAS=1,iAS=0;
+  let cm29=0,cMore29=1,noCrit29=false,dexCm29=0; /* build 98 crit rules (mo29) */ let critInc=0,critLocal=0,critFlat=0,critMore=1,multi=150,more=1,mAS=1,iAS=0;
   const fort={max:0,more:0}; // Fortified: '+N to maximum Fortified stacks' and 'N% more Melee Damage for every Fortified stack'
   const focus={main:0,other:0}; // build 76 Focus keystone: 'Your main skill deals 25% more damage' / 'Your other skills deal 40% less damage'
   const at=ATTR[B.c]||[10,10,10,1,1,1]; let str=at[0]+at[3]*(B.l-1), dex=at[1]+at[4]*(B.l-1), int=at[2]+at[5]*(B.l-1);
@@ -1868,7 +1879,10 @@ function simFields(set, skillId, supsOverride){
     else if(S==='CritChance'&&M==='Inc'&&fits&&elFits) critInc+=v;
     else if(S==='CritChance'&&M==='Flat'&&fits&&elFits) critFlat+=v;
     else if(S==='CritChance'&&M==='More'&&fits&&elFits) critMore*=Math.max(0,1+v/100);
-    else if(S==='CritMulti'&&fits&&elFits) multi+=v;
+    else if(S==='CritMulti'&&fits&&elFits){ multi+=v; cm29+=v; }
+    else if(S==='CritMore29'&&fits&&elFits) cMore29*=Math.max(0,1+v/100); /* 'Critical Strikes deal X% less damage' */
+    else if(S==='NoCritBonus29') noCrit29=true;
+    else if(S==='DexCritMultiPer10') dexCm29+=v; /* Still Blade: a '+1% crit multiplier' per 10 Dexterity while wielding a Dagger, Claw or Fist Weapon */
     else if((S==='AttackSpeed'&&atk||S==='CastSpeed'&&!atk)&&M==='Inc'&&fits) iAS+=v;
     else if((S==='AttackSpeed'&&atk||S==='CastSpeed'&&!atk)&&M==='More'&&fits) mAS*=1+v/100;
     else if(S==='Dex'&&M==='Flat') dex+=v; else if(S==='Str'&&M==='Flat') str+=v; else if(S==='Int'&&M==='Flat') int+=v; else if(S==='Attributes'&&M==='Flat'){ dex+=v; str+=v; int+=v; }
@@ -1934,6 +1948,7 @@ function simFields(set, skillId, supsOverride){
   // Skyfall repeats: the biggest counts in full, every other one at half (scaling.json Meta59.SkyfallRepeatOthers; Bina's dummy test agrees)
   if(skyReps.length){ skyReps.sort((a,b)=>b-a); f.skyRep=skyReps[0]+skyReps.slice(1).reduce((a,v)=>a+v*0.5,0); }
   str*=1+attrInc.Str/100; dex*=1+attrInc.Dex/100; int*=1+attrInc.Int/100; // % increased attributes
+  if(dexCm29&&['WieldingDagger','WieldingClaw','WieldingFist'].some(x=>STAGS.has(x))) cm29+=Math.floor(dex/10)*dexCm29;
   if(atk) iAS+=Math.floor(dex/10); if(!atk||spellblade) add('iDmg',Math.floor(int/10)*2); f._trig=trig;
   // Boundless Mind: every 10 Intelligence also gives 1% more spell damage (Spellblade carries it to attacks)
   // Build 87 (stacking.json, POOL layer): the "engine" lines (more damage per 10 Strength, Dexterity or Intelligence, per 10% attack speed,
@@ -1981,8 +1996,8 @@ function simFields(set, skillId, supsOverride){
   const w=SD.weapons.find(x=>x.id===f.wbase)||{crit:5};
   const baseCrit=atk?w.crit:6;
   // the weapon's own (local) crit raises its base crit first; everything else multiplies that (93.1% in game for Frost)
-  f.wCritInc=atk?critLocal:0; f.crit=Math.min(95,((atk?baseCrit*(1+critLocal/100):baseCrit)+critFlat)*(1+critInc/100)*critMore); f.multi=multi/100;
-  if(f.eOver){ f.multi=1; const mo=(P.hero&&P.hero.ElementalOverloadMore)||60; if(f.crit>0) for(const k of ['mxFire','mxCold','mxLight']) f[k]=((1+(f[k]||0)/100)*(1+mo/100)-1)*100; } // any crit in 8 s keeps it up on a boss you keep hitting
+  f.wCritInc=atk?critLocal:0; f.crit=Math.min(95,((atk?baseCrit*(1+critLocal/100):baseCrit)+critFlat)*(1+critInc/100)*critMore); f.multi=multi/100; f.cm29=cm29; f.cmore29=cMore29; f.nocrit29=noCrit29?1:0;
+  if(f.eOver){ f.multi=1; f.nocrit29=1; /* Sworn Surge (build 98): Critical Strikes deal no extra damage */ const mo=(P.hero&&P.hero.ElementalOverloadMore)||60; if(f.crit>0) for(const k of ['mxFire','mxCold','mxLight']) f[k]=((1+(f[k]||0)/100)*(1+mo/100)-1)*100; } // any crit in 8 s keeps it up on a boss you keep hitting
   f.iAS=iAS; f.mAS=(mAS-1)*100; f.mDmg=(more-1)*100;
   f.gem=Math.min(20,B.gl[skillId]||20); f.bonus=Math.round(bonus+(B.plus||0));
   if(dFlags().has('Asc71_Tempest')&&dxOn('Asc71_Tempest')){ add('shockCh',100); add('shockEff',50); } // Eye of the Tempest: lightning hits always shock, 50% stronger
@@ -2705,19 +2720,21 @@ function defStats(set){ const H=P.hero||{}, mods=collect(set), a=attrsOf(mods), 
     else if(S==='Block'&&M==='Flat'){ if(!t.length||(t.includes('HoldingShield')&&shield)||(t.includes('DualWielding')&&dual)) add('block',v); }
     else if(S==='DamageTaken'&&M==='Inc'){ if(!t.length) dt.all+=v; else for(const k of ['Physical','Elemental','Chaos']) if(t.includes(k)) dt[k]+=v; }
     else if(S==='PhysTakenAsElemental') add('pte',v);
+    else if(S==='DexEvasionGrantLess') add('dexEvaLess',v); /* Still Blade: Dexterity grants X% less evasion */
     else if(!t.length&&['Life','Mana','Evasion','Armour','EnergyShield','ManaRegen'].includes(S)&&(M==='Flat'||M==='Inc')) add(S+M,v); }
   const L=B.l, ml=Math.min(84,(FIGHT.rl!=null?FIGHT.rl:rlDefault()));
   const life=((H.LifeBase||130)+(H.LifePerLevel||11.5)*(L-1)+(H.LifePerStr||0.5)*a.str+(g.LifeFlat||0)+Math.floor(a.dex/10)*(g.dexLife||0))*(1+(g.LifeInc||0)/100)*lifeMore;
   const VW=defVows(); if(VW.res){ for(const e of ELEMS) raw[e]+=VW.res; }
   const es=(1+VW.es/100)*(it0.EnergyShield+(g.EnergyShieldFlat||0)+(H.EsPerInt79||0)*a.int)*(1+((g.EnergyShieldInc||0)+(H.IntEsPctPer10||0)*a.int/10)/100);
-  const eva=(1+VW.eva/100)*(it0.Evasion+(g.EvasionFlat||0)+(H.EvasionPerDex79||0)*a.dex)*(1+((g.EvasionInc||0)+(H.DexEvasionPctPer10||0)*a.dex/10)/100);
+  const dexEG=Math.max(0,1-(g.dexEvaLess||0)/100);
+  const eva=(1+VW.eva/100)*(it0.Evasion+(g.EvasionFlat||0)+(H.EvasionPerDex79||0)*a.dex*dexEG)*(1+((g.EvasionInc||0)+(H.DexEvasionPctPer10||0)*a.dex/10*dexEG)/100);
   const arm=(1+VW.arm/100)*(it0.Armour+(g.ArmourFlat||0))*(1+((g.ArmourInc||0)+(H.StrArmourPctPer10||0)*a.str/10)/100);
   const mana=((H.ManaBase||80)+(H.ManaPerLevel||6)*(L-1)+(L>=(H.ManaLateFromLevel||36)?(H.ManaPerLevelLate||0)*(L-(H.ManaLateFromLevel||36)+1):0)+(H.ManaPerInt||0.5)*a.int+(g.ManaFlat||0))*(1+(g.ManaInc||0)/100);
   const pen=H.ResistPenaltyMax||50, res={}, cap={}; for(const e of ELEMS){ cap[e]=Math.min(H.ResistHardCap||85,(H.ResistCap||75)+mx[e]); res[e]=Math.min(cap[e],raw[e]-pen); }
   const pips=(H.AttrPipAt||[100,200,300]).filter(x=>a.str>=x).length, block=Math.min(H.BlockMax||50,(g.block||0)+(pips?(H.BulwarkBlock||[2,4,6])[pips-1]:0));
   const evade=Math.min(H.EvasionMax||75, eva>0?100*eva/(eva+(H.EvasionBase||400)*(1+(H.EvasionMlvlFactor||0.04)*ml)):0);
   const manaRegen=mana*(H.ManaRegenPct||2.5)/100*(1+(g.ManaRegenInc||0)/100)+(g.ManaRegenFlat||0);
-  return {...a,life,es,mana,manaRegen,eva,arm,res,raw,cap,block,evade,dt,pte:Math.min(100,g.pte||0),pool:life+es,ml}; }
+  return {...a,life,es,mana,manaRegen,eva,arm,res,raw,cap,block,evade,dt,pte:Math.min(100,g.pte||0),pool:life+es,ml,dexEG}; }
 // damage a hit of one type actually deals. blow=true: a Guardian's big blow (cannot be evaded, it glances off your evasion)
 function hitTaken(d,type,H,blow){ const Hh=P.hero||{}; let out=0; const ele=e=>(1-d.res[e]/100);
   if(type==='Physical'){ const share=d.pte/100, ph=H*(1-share), ref=Hh.ArmourBigHitRef||1000, slope=(Hh.ArmourBigHitSlope75??Hh.ArmourBigHitSlope??0);
@@ -3245,8 +3262,8 @@ function renderCalcs(){ const el=$('calcs'); if(!el||!B) return; CTIPS=[]; const
     row('Stops of a 1,000 hit',`${(red(1000)*100).toFixed(1)}%`),row('Stops of a 10,000 hit',`${(red(10000)*100).toFixed(1)}%`),sub(`Armour can stop at most ${H.ArmourMaxReduction||80}% of a hit.`)]));
   B_.push(box('Evasion','c-eva',[row('From gear',f(sum(evG)),tip('Evasion on gear',evG.map(([k,v])=>[k,f(v)]))),
     row('Flat from tree and other lines',f(sum(flat('Evasion'))),srcTip('Flat evasion',flat('Evasion'),v=>'+'+f(v))),
-    H.EvasionPerDex79?row('From Dexterity',f(H.EvasionPerDex79*a.dex)):'',
-    row('Increased',pc(sum(inc('Evasion'))+(H.DexEvasionPctPer10||0)*a.dex/10),srcTip('Increased evasion',[...inc('Evasion'),['Dexterity',(H.DexEvasionPctPer10||0)*a.dex/10]])),
+    H.EvasionPerDex79?row('From Dexterity',f(H.EvasionPerDex79*a.dex*(d.dexEG??1))):'',
+    row('Increased',pc(sum(inc('Evasion'))+(H.DexEvasionPctPer10||0)*a.dex/10*(d.dexEG??1)),srcTip('Increased evasion',[...inc('Evasion'),['Dexterity',(H.DexEvasionPctPer10||0)*a.dex/10*(d.dexEG??1)]])),
     VW.eva?row('More from Vow of the Wind',x2(1+VW.eva/100)):'',row('Total',`<b>${f(d.eva)}</b>`,null,'cb'),row(`Evade chance vs monster level ${d.ml}`,`${d.evade.toFixed(1)}%`),
     row('Big blows glance off',`${(d.evade*(H.EvasionGlance||0)).toFixed(1)}% lighter`)]));
   // ---------- resistances
