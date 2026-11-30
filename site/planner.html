@@ -3052,7 +3052,7 @@ function isSync(){ if(!B||!Array.isArray(B.iset)) return; for(const it of B.it){
   for(const s of B.iset) s.ids=s.ids.filter(id=>B.ip.some(x=>x.id===id)); }
 const isItems=i=>B.iset[i].ids.map(id=>B.ip.find(x=>x.id===id)).filter(Boolean);
 function isGo(i){ isSync(); B.isi=i; B.it=isItems(i); }
-function tsGo(i){ tsSync(); B.tsi=i; const x=B.ts[i]; if(x.c&&x.c!==B.c){ B.c=x.c; CLSUNDO=null; CLSADD=new Set(); } if(x.as!=null) B.as=x.as; TREE=new Set(B.ts[i].t.filter(id=>NODE[id])); ORIG=new Set((B.ts[i].o||B.ts[i].t).filter(id=>NODE[id])); }
+function tsGo(i){ tsSync(); B.tsi=i; const x=B.ts[i]; if(x.c&&x.c!==B.c){ B.c=x.c; CLSUNDO=null; CLSADD=new Set(); } if(x.as!=null) B.as=x.as; if(x.st){ stPut(x.st); if(MAIN&&!B.so.some(so=>so.k===MAIN)){ const m=B.so.find(so=>SD.skills.some(k=>k.Id===so.k&&k.type)); MAIN=m?m.k:MAIN; } } TREE=new Set(B.ts[i].t.filter(id=>NODE[id])); ORIG=new Set((B.ts[i].o||B.ts[i].t).filter(id=>NODE[id])); }
 const isIdOf=i=>{ const x=B.iset[i]; if(!x.id) x.id='s'+Date.now().toString(36)+(IUID++).toString(36); return x.id; };
 const isIndex=id=>B.iset.findIndex(x=>x.id===id);
 const treeFor=j=>{ const id=B.iset[j]&&B.iset[j].id; return id?B.ts.findIndex(t=>t.lk===id):-1; };
@@ -3087,20 +3087,27 @@ $('owned').addEventListener('click',e=>{ const q=e.target.closest('[data-iequip]
   const d=e.target.closest('[data-idel]'); if(d){ const id=d.dataset.idel; B.ip=B.ip.filter(x=>x.id!==id); for(const s of B.iset) s.ids=s.ids.filter(x=>x!==id); CACHE=null; renderAll(); toast('Item deleted.'); } });
 // ---------- tree sets (like Path of Building): several trees on one build, pick which one counts
 const TSMAX=8;
+// A tree set can carry its own build state (level, Rupture, bonus points, gem levels, skills and supports, active buffs, Dragonling),
+// so one share link can hold a whole leveling plan: switching sets puts that state back. Sets without it share the build's state.
+const stOk=st=>!!st&&typeof st==='object'&&Number.isFinite(+st.l)&&Array.isArray(st.so);
+const stClean=st=>({l:Math.max(1,Math.min(200,Math.round(+st.l))),rl:Math.max(0,Math.round(+st.rl||0)),bp:Math.max(0,Math.round(+st.bp||0)),gl:st.gl&&typeof st.gl==='object'?{...st.gl}:{},
+  so:st.so.filter(x=>x&&typeof x.k==='string').map(x=>({k:x.k,s:(x.s||[]).map(String),c:String(x.c||'')})),...(Array.isArray(st.ab)?{ab:st.ab.map(String)}:{}),dn:Array.isArray(st.dn)?st.dn.map(String):[]});
+const stTake=()=>stClean({l:B.l,rl:B.rl,bp:B.bp,gl:B.gl,so:B.so,ab:Array.isArray(B.ab)?B.ab:undefined,dn:B.dn});
+function stPut(st){ const c=stClean(st); B.l=c.l; B.rl=c.rl; B.bp=c.bp; B.gl=c.gl; B.so=c.so; if(c.ab) B.ab=c.ab; else delete B.ab; B.dn=c.dn; }
 function tsInit(){ if(!Array.isArray(B.ts)||!B.ts.length){ B.ts=[{n:'Main tree',t:[...TREE],o:[...ORIG]}]; B.tsi=0; return; }
-  B.ts=B.ts.slice(0,TSMAX).map((x,i)=>({n:String(x.n||'Tree '+(i+1)).slice(0,30),t:(x.t||[]).filter(id=>NODE[id]),o:(x.o||x.t||[]).filter(id=>NODE[id]),...(x.lk?{lk:String(x.lk)}:{}),...(x.c&&ATTR[x.c]?{c:x.c}:{}),...(x.as!=null?{as:String(x.as)}:{})}));
+  B.ts=B.ts.slice(0,TSMAX).map((x,i)=>({n:String(x.n||'Tree '+(i+1)).slice(0,30),t:(x.t||[]).filter(id=>NODE[id]),o:(x.o||x.t||[]).filter(id=>NODE[id]),...(x.lk?{lk:String(x.lk)}:{}),...(x.c&&ATTR[x.c]?{c:x.c}:{}),...(x.as!=null?{as:String(x.as)}:{}),...(stOk(x.st)?{st:stClean(x.st)}:{})}));
   B.tsi=Math.max(0,Math.min(B.ts.length-1,B.tsi|0)); TREE=new Set(B.ts[B.tsi].t); ORIG=new Set(B.ts[B.tsi].o); }
-function tsSync(){ if(B&&Array.isArray(B.ts)&&B.ts[B.tsi]){ const x=B.ts[B.tsi]; x.t=[...TREE]; if(x.c) x.c=B.c; if(x.as!=null) x.as=B.as||''; } }
+function tsSync(){ if(B&&Array.isArray(B.ts)&&B.ts[B.tsi]){ const x=B.ts[B.tsi]; x.t=[...TREE]; if(x.c) x.c=B.c; if(x.as!=null) x.as=B.as||''; if(x.st) x.st=stTake(); } }
 function tsSwitch(i){ if(!B.ts[i]||i===B.tsi) return; tsGo(i); let extra=''; if(B.ts[i].lk&&B.iset){ const j=isIndex(B.ts[i].lk); if(j>=0&&j!==B.isi){ isGo(j); extra=` and its gear "${B.iset[j].n}"`; } }
   CACHE=null; renderAll(); toast(`Using "${B.ts[i].n}"${extra}. Damage, defences and suggestions now follow it.`); }
 function setLink(ti,iid){ if(iid) B.ts[ti].lk=iid; else delete B.ts[ti].lk; saveSession(); }
-function tsAdd(t,n,lk){ if(B.ts.length>=TSMAX){ toast(`Up to ${TSMAX} tree sets.`); return; } tsSync(); B.ts.push({n,t:[...t],o:[...t],...(lk?{lk}:{})}); tsSwitch(B.ts.length-1); }
+function tsAdd(t,n,lk){ if(B.ts.length>=TSMAX){ toast(`Up to ${TSMAX} tree sets.`); return; } tsSync(); B.ts.push({n,t:[...t],o:[...t],...(lk?{lk}:{}),...(B.ts[B.tsi]&&B.ts[B.tsi].st?{st:stTake()}:{})}); tsSwitch(B.ts.length-1); }
 function renderTreeSets(){ if(!B||!B.ts) return; const cap=B.l-1+B.bp; let main=null; const many=B.ts.length>1;
   // a tree linked to gear is scored with that gear, the way switching to it would play
-  const val=(t,lk,x)=>{ if(!MAIN||!many) return null; const keep=B.it, kc=B.c, ka=B.as; try{ const j=lk&&B.iset?isIndex(lk):-1; if(j>=0&&j!==B.isi){ isSync(); B.it=isItems(j); } if(x&&x.c) B.c=x.c; if(x&&x.as!=null) B.as=x.as; CACHE=null; const r=damage(t,MAIN); return r?r.vs:null; }catch(e){ return null; } finally{ B.it=keep; B.c=kc; B.as=ka; CACHE=null; } };
+  const val=(t,lk,x)=>{ if(!MAIN||!many) return null; const keep=B.it, kc=B.c, ka=B.as, kst=x&&x.st?stTake():null; try{ if(kst) stPut(x.st); const j=lk&&B.iset?isIndex(lk):-1; if(j>=0&&j!==B.isi){ isSync(); B.it=isItems(j); } if(x&&x.c) B.c=x.c; if(x&&x.as!=null) B.as=x.as; CACHE=null; const r=damage(t,MAIN); return r?r.vs:null; }catch(e){ return null; } finally{ B.it=keep; B.c=kc; B.as=ka; if(kst) stPut(kst); CACHE=null; } };
   const vs=B.ts.map((x,i)=>val(i===B.tsi?TREE:new Set(x.t),i===B.tsi?null:x.lk,i===B.tsi?null:x)); const mixed=new Set(B.ts.map(x=>x.c||B.c)).size>1; main=vs[B.tsi];
   $('tsSel').innerHTML=B.ts.map((x,i)=>{ const n=i===B.tsi?TREE.size:x.t.length; const d=vs[i]; const rel=d!=null&&main?` · ${fmtShort(d)}${i!==B.tsi?` (${d>=main?'+':''}${((d/main-1)*100).toFixed(1)}%)`:''}`:'';
-    const lk=x.lk&&B.iset&&B.iset[isIndex(x.lk)]; return `<option value="${i}"${i===B.tsi?' selected':''}>${esc(x.n)}${mixed?' · '+esc(x.c||B.c):''} · ${n}/${cap} pts${lk?' · with '+esc(lk.n):''}${rel}</option>`; }).join('');
+    const lk=x.lk&&B.iset&&B.iset[isIndex(x.lk)]; return `<option value="${i}"${i===B.tsi?' selected':''}>${esc(x.n)}${mixed?' · '+esc(x.c||B.c):''} · ${n}/${x.st&&i!==B.tsi?x.st.l-1+x.st.bp:cap} pts${lk?' · with '+esc(lk.n):''}${rel}</option>`; }).join('');
   $('tsName').value=B.ts[B.tsi].n; $('tsDel').disabled=B.ts.length<2;
   if(B.iset){ const lk=B.ts[B.tsi].lk; $('tsLink').innerHTML=`<option value="">Not linked</option>`+B.iset.map((x,j)=>`<option value="${isIdOf(j)}"${lk===x.id?' selected':''}>${esc(x.n)}</option>`).join(''); } $('tsNew').disabled=$('tsCopy').disabled=B.ts.length>=TSMAX;
   $('tsNote').textContent=many?`${B.ts.length} tree sets. The one picked here is used for damage, defences, sharing and the game build code${MAIN?'; boss DPS with '+gemName(MAIN)+' is shown next to each':''}.`:'Make a Copy to try a different tree without losing this one, then switch between them here.'; }
